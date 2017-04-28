@@ -40,6 +40,7 @@ set(afm_confdir             "${CMAKE_INSTALL_FULL_SYSCONFDIR}/${afm_name}" CACHE
 set(afm_datadir             "${CMAKE_INSTALL_FULL_DATADIR}/${afm_name}" CACHE STRING "Root directory for installions")
 set(afm_appdir              "${afm_datadir}/applications" CACHE STRING "Directory for installing applications")
 set(afm_icondir             "${afm_datadir}/icons" CACHE STRING "Directory for installing icons")
+set(afm_launchdir           "${afm_datadir}/launchers" CACHE STRING "Directory for installing launchers")
 set(afm_prefix              "urn:AGL:" CACHE STRING "Prefix for uniform resource name")
 set(afm_prefix_binding      "${afm_prefix}binding:" CACHE STRING "URN for bindings")
 set(afm_user_appdir         "app-data" CACHE STRING "User subdirectory for applications")
@@ -56,8 +57,9 @@ add_definitions(
 	-DFWK_CONFIG_DIR="${afm_confdir}"
 	-DFWK_PREFIX="${afm_prefix}"
 	-DFWK_PREFIX_BINDING="${afm_prefix_binding}"
-	-DFWK_ICON_DIR="${afm_icondir}"
 	-DFWK_APP_DIR="${afm_appdir}"
+	-DFWK_ICON_DIR="${afm_icondir}"
+	-DFWK_LAUNCH_DIR="${afm_launchdir}"
 	-DFWK_USER_APP_DIR="${afm_user_appdir}"
 	-DWGTPKG_TRUSTED_CERT_DIR="${wgtpkg_trusted_cert_dir}"
 	-DFWK_LAUNCH_CONF="${afm_confdir}/afm-launch.conf"

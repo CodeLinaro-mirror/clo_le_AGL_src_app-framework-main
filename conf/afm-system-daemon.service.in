@@ -8,7 +8,7 @@ Group=afm
 ExecStart=/usr/bin/afm-system-daemon
 Restart=on-failure
 RestartSec=5
-CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_MAC_OVERRIDE
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_MAC_OVERRIDE CAP_MAC_ADMIN
 
 [Install]
 WantedBy=multi-user.target

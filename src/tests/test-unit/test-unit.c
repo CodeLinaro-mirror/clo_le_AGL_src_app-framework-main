@@ -52,11 +52,26 @@ printf("\n%s\n\n",content);
 	return 0;
 }
 
+static int processlauncher(const struct launcherdesc *desc)
+{
+	const char *name = desc->name;
+	const char *label = desc->label;
+	const char *content = desc->content;
+
+printf("\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+printf("\nxxx label %s    name  %s", label?:"", name?:"?");
+printf("\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+printf("\n%s\n\n",content);
+	return 0;
+}
+
 static int process(void *closure, const struct generatedesc *desc)
 {
 	int i;
 	for (i = 0 ; i < desc->nunits ; i++)
 		processunit(&desc->units[i]);
+	for (i = 0 ; i < desc->nlaunchers ; i++)
+		processlauncher(&desc->launchers[i]);
 	return 0;
 }
 
@@ -68,6 +83,7 @@ int main(int ac, char **av)
 
 	conf.installdir = "INSTALL-DIR";
 	conf.icondir = "ICONS-DIR";
+	conf.launchdir = "LAUNCH-DIR";
 	conf.port = 666;
 	rc = unit_generator_on(*++av);
 	if (rc < 0)

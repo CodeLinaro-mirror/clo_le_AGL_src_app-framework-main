@@ -18,10 +18,10 @@
 
 cmake_minimum_required(VERSION 2.8)
 
-configure_file(afm-launch.conf.in afm-launch.conf)
-configure_file(afm-unit.conf.in afm-unit.conf)
-configure_file(afm-system-daemon.service.in afm-system-daemon.service)
-configure_file(afm-user-daemon.service.in afm-user-daemon.service)
+configure_file(afm-launch.conf.in afm-launch.conf @ONLY)
+configure_file(afm-unit.conf.in afm-unit.conf @ONLY)
+configure_file(afm-system-daemon.service.in afm-system-daemon.service @ONLY)
+configure_file(afm-user-daemon.service.in afm-user-daemon.service @ONLY)
 
 if(NOT USE_SDK)
 	set(SYSCONFDIR_DBUS_SYSTEM ${CMAKE_INSTALL_SYSCONFDIR}/dbus-1/system.d CACHE STRING "Path to dbus system configuration files")

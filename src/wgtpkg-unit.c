@@ -26,6 +26,14 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
+#include <sys/stat.h>
+
+#include <linux/xattr.h>
+#if SIMULATE_LIBSMACK
+#include "simulation/smack.h"
+#else
+#include <sys/smack.h>
+#endif
 
 #include <json-c/json.h>
  
@@ -242,6 +250,44 @@ static int process_one_unit(char *spec, struct unitdesc *desc)
 }
 
 /*
+ * process one launcher
+ */
+static int process_one_launcher(char *spec, struct launcherdesc *desc)
+{
+	char *name, *label;
+	int hasname, haslabel;
+	size_t len;
+
+	/* finds the configuration directive of the launcher */
+	hasname = !!offset(spec, "%launcher name ", &name);
+	haslabel = !!offset(spec, "%launcher label ", &label);
+
+	/* record the name */
+	if (hasname) {
+		len = strcspn(name, " \t\n");
+		desc->name = strndup(name, len);
+	} else {
+		desc->name = NULL;
+	}
+	desc->name_length = desc->name ? len : 0;
+
+	/* record the label */
+	if (haslabel) {
+		len = strcspn(label, " \t\n");
+		desc->label = strndup(label, len);
+	} else {
+		desc->label = NULL;
+	}
+	desc->label_length = desc->label ? len : 0;
+
+	/* record the content */
+	desc->content = spec;
+	desc->content_length = pack(spec, '%');
+
+	return 0;
+}
+
+/*
  * Processes all the units of the 'corpus'.
  * Each unit of the corpus is separated and packed and its
  * charactistics are stored in a descriptor.
@@ -254,11 +300,14 @@ static int process_all_units(char *corpus, const struct unitconf *conf, int (*pr
 	int rc, rc2;
 	char *beg, *end, *befbeg, *aftend;
 	struct unitdesc *u;
+	struct launcherdesc *l;
 	struct generatedesc gdesc;
 
 	gdesc.conf = conf;
 	gdesc.units = NULL;
+	gdesc.launchers = NULL;
 	gdesc.nunits = 0;
+	gdesc.nlaunchers = 0;
 	rc = rc2 = 0;
 
 	/* while there is a unit in the corpus */
@@ -313,6 +362,26 @@ static int process_all_units(char *corpus, const struct unitconf *conf, int (*pr
 								gdesc.nunits++;
 						}
 					}
+				} else if (matches("launcher\n", beg, &beg)) {
+					if (!matches("launcher\n", aftend, &corpus)) {
+						/* end doesnt match */
+						ERROR("unmatched %%begin launcher (matching end mismatch)");
+						rc2 = -EINVAL;
+					} else {
+						/* allocates a descriptor for the launcher */
+						l = realloc((void*)gdesc.launchers, ((unsigned)gdesc.nlaunchers + 1) * sizeof *gdesc.launchers);
+						if (l == NULL)
+							rc2 = -ENOMEM;
+						else {
+							/* creates the unit description */
+							gdesc.launchers = l;
+							l = &l[gdesc.nlaunchers];
+							memset(l, 0, sizeof *l);
+							rc2 = process_one_launcher(beg, l);
+							if (rc2 >= 0)
+								gdesc.nlaunchers++;
+						}
+					}
 				} else {
 					ERROR("unexpected %%begin name");
 					rc2 = -EINVAL;
@@ -335,7 +404,12 @@ static int process_all_units(char *corpus, const struct unitconf *conf, int (*pr
 		free((void*)(gdesc.units[--gdesc.nunits].name));
 		free((void*)(gdesc.units[gdesc.nunits].wanted_by));
 	}
+	while(gdesc.nlaunchers) {
+		free((void*)(gdesc.launchers[--gdesc.nlaunchers].name));
+		free((void*)(gdesc.launchers[gdesc.nlaunchers].label));
+	}
 	free((void*)gdesc.units);
+	free((void*)gdesc.launchers);
 
 	return rc;
 }
@@ -377,8 +451,9 @@ static int add_metadata(struct json_object *jdesc, const struct unitconf *conf)
 	sprintf(portstr, "%d", conf->port);
 	return 	j_add_many_strings_m(jdesc,
 		"#metadata.install-dir", conf->installdir,
-		"#metadata.app-data-dir", "%h/app-data",
+		"#metadata.app-data-dir", "$HOME/app-data",
 		"#metadata.icons-dir", conf->icondir,
+		"#metadata.launch-dir", conf->launchdir,
 		"#metadata.http-port", portstr,
 		NULL) ? 0 : -1;
 }
@@ -470,6 +545,32 @@ static int get_wants_target(char *path, size_t pathlen, const struct unitdesc *d
 	return rc;
 }
 
+static int check_launcher_desc(const struct launcherdesc *desc, int tells)
+{
+	if (desc->name && desc->label)
+		return 0;
+
+	if (tells) {
+		if (!desc->name)
+			ERROR("launcher of unknown name");
+		if (!desc->label)
+			ERROR("launcher of unknown label");
+	}
+	errno = EINVAL;
+	return -1;
+}
+
+static int get_launcher_path(char *path, size_t pathlen, const struct launcherdesc *desc, const char *launchdir)
+{
+	int n = snprintf(path, pathlen, "%s/%s", launchdir, desc->name);
+	if (n > 0 && (size_t)n < pathlen)
+		return 0;
+
+	ERROR("launcher path too long: %s", desc->name);
+	errno = EINVAL;
+	return -1;
+}
+
 static int do_send_reload(const struct generatedesc *desc)
 {
 	int i;
@@ -500,28 +601,45 @@ static int do_send_reload(const struct generatedesc *desc)
 	return reloadsys ? : reloadusr ? : 0;
 }
 
+static int smart_unlink(const char *path)
+{
+	return unlink(path) && errno != ENOENT ? -1 : 0;
+}
+
 static int do_uninstall_units(void *closure, const struct generatedesc *desc)
 {
 	int rc, rc2;
 	int i;
 	char path[PATH_MAX];
 	const struct unitdesc *u;
+	const struct launcherdesc *l;
 
 	rc = 0;
+	for (i = 0 ; i < desc->nlaunchers ; i++) {
+		l = &desc->launchers[i];
+		rc2 = check_launcher_desc(l, 1);
+		if (!rc2) {
+			rc2 = get_launcher_path(path, sizeof path, l, desc->conf->launchdir);
+			if (!rc2)
+				rc2 = smart_unlink(path);
+		}
+		if (rc2 < 0 && rc == 0)
+			rc = rc2;
+	}
 	for (i = 0 ; i < desc->nunits ; i++) {
 		u = &desc->units[i];
 		rc2 = check_unit_desc(u, 0);
 		if (rc2 == 0) {
 			rc2 = get_unit_path(path, sizeof path, u);
 			if (rc2 >= 0) {
-				rc2 = unlink(path);
+				rc2 = smart_unlink(path);
 			}
 			if (rc2 < 0 && rc == 0)
 				rc = rc2;
 			if (u->wanted_by != NULL) {
 				rc2 = get_wants_path(path, sizeof path, u);
 				if (rc2 >= 0)
-					rc2 = unlink(path);
+					rc2 = smart_unlink(path);
 			}
 		}
 		if (rc2 < 0 && rc == 0)
@@ -539,9 +657,30 @@ static int do_install_units(void *closure, const struct generatedesc *desc)
 	int i;
 	char path[PATH_MAX + 1], target[PATH_MAX + 1];
 	const struct unitdesc *u;
+	const struct launcherdesc *l;
+	mode_t previous;
 
-	i = 0;
-	while (i < desc->nunits) {
+	previous = umask(0033);
+	for (i = 0 ; i < desc->nlaunchers ; i++) {
+		l = &desc->launchers[i];
+		rc = check_launcher_desc(l, 1);
+		if (!rc) {
+			rc = get_launcher_path(path, sizeof path, l, desc->conf->launchdir);
+			if (!rc) {
+				unlink(path);
+				rc = putfile(path, l->content, l->content_length);
+				if (rc >= 0) {
+					rc = smack_set_label_for_path(path, XATTR_NAME_SMACKEXEC, 1, l->label);
+					if (rc >= 0) {
+						rc = chmod(path, 0755);
+					}
+				}
+			}
+		}
+		if (rc < 0)
+			goto error;
+	}
+	for (i = 0 ; i < desc->nunits ; i++) {
 		u = &desc->units[i];
 		rc = check_unit_desc(u, 1);
 		if (!rc) {
@@ -558,12 +697,12 @@ static int do_install_units(void *closure, const struct generatedesc *desc)
 						}
 					}
 				}
-				i++;
 			}
 		}
 		if (rc < 0)
 			goto error;
 	}
+	umask(previous);
 	rc = do_send_reload(desc);
 	if (rc < 0)
 		goto error;
@@ -571,6 +710,7 @@ static int do_install_units(void *closure, const struct generatedesc *desc)
 error:
 	i = errno;
 	do_uninstall_units(closure, desc);
+	umask(previous);
 	errno = i;
 	return rc;
 }

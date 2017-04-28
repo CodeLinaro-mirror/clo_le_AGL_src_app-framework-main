@@ -44,16 +44,28 @@ struct unitdesc {
 	size_t wanted_by_length;
 };
 
+struct launcherdesc {
+	const char *name;
+	size_t name_length;
+	const char *content;
+	size_t content_length;
+	const char *label;
+	size_t label_length;
+};
+
 struct unitconf {
 	const char *installdir;
 	const char *icondir;
+	const char *launchdir;
 	int port;
 };
 
 struct generatedesc {
 	const struct unitconf *conf;
 	const struct unitdesc *units;
+	const struct launcherdesc *launchers;
 	int nunits;
+	int nlaunchers;
 };
 
 extern int unit_generator_on(const char *filename);

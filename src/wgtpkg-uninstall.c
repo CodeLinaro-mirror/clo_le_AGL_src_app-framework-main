@@ -72,6 +72,7 @@ int uninstall_widget(const char *idaver, const char *root)
 	}
 	uconf.installdir = path;
 	uconf.icondir = FWK_ICON_DIR;
+	uconf.launchdir = FWK_LAUNCH_DIR;
 	uconf.port = 0;
 	unit_uninstall(ifo, &uconf);
 	wgt_info_unref(ifo);

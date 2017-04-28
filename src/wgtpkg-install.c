@@ -400,6 +400,7 @@ struct wgt_info *install_widget(const char *wgtfile, const char *root, int force
 
 	uconf.installdir = installdir;
 	uconf.icondir = FWK_ICON_DIR;
+	uconf.launchdir = FWK_LAUNCH_DIR;
 	uconf.port = port;
 	if (unit_install(ifo, &uconf))
 		goto error4;
