@@ -133,6 +133,7 @@ After=afm-api-{{name}}@%i.socket
 %nl
 [Service]
 EnvironmentFile=-@afm_confdir@/unit.env.d/*
+EnvironmentFile=-@afm_users_rundir@/%i/{{idaver}}{{^#target=main}}@{{:#target}}{{/#target=main}}.env
 SmackProcessLabel=User::App::{{:id}}
 SuccessExitStatus=0 SIGKILL
 User=%i
